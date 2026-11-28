@@ -2,12 +2,8 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import Campo from "../componentes/Campo";
 import { useTienda } from "../contexto/Tienda";
+import { loginApi } from "../utilidades/api";
 import usarTitulo from "../usarTitulo";
-
-const usuariosPrueba = [
-  { correo: 'admin@duoc.cl', password: 'admin123', nombre: 'Admin Sistema', rol: 'administrador' },
-  { correo: 'cliente@gmail.com', password: 'cliente123', nombre: 'Cliente Demo', rol: 'cliente' }
-];
 
 export default function Login() {
   usarTitulo("Iniciar Sesión - Pastelería Mil Sabores");
@@ -20,7 +16,7 @@ export default function Login() {
 
   const cambiar = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
-  const ingresar = (event) => {
+  const ingresar = async (event) => {
     event.preventDefault();
 
     const nuevos = {};
@@ -48,41 +44,30 @@ export default function Login() {
     }
 
     setErrores(nuevos);
-    const esValido = Object.keys(nuevos).length === 0;
-    if (!esValido) return;
+    if (Object.keys(nuevos).length > 0) return;
 
-    // Cargar usuarios
-    const usuariosGuardados = JSON.parse(localStorage.getItem('usuarios')) || [];
-    const usuariosAdminGuardados = JSON.parse(localStorage.getItem('usuariosAdmin')) || [];
-    const todosLosGuardados = [...usuariosGuardados, ...usuariosAdminGuardados];
+    // 3. Autenticación contra el Backend Spring Boot (JWT)
+    try {
+      const respuesta = await loginApi(correoIngresado, passwordIngresada);
+      const rol = (respuesta.tipo || respuesta.rol || "cliente").toLowerCase();
 
-    const usuarioExistente = usuariosPrueba.find(u => u.correo.toLowerCase() === correoIngresado) ||
-      todosLosGuardados.find(u => {
-        const correoUser = (u.correo || u.email || '').toLowerCase();
-        return correoUser === correoIngresado;
+      iniciarSesion({
+        token: respuesta.token,
+        correo: respuesta.correo || correoIngresado,
+        nombre: respuesta.nombre || "Usuario",
+        rol: rol
       });
 
-    // 3. Autenticación (Si falla, se lanza la alerta requerida)
-    if (!usuarioExistente || usuarioExistente.password !== passwordIngresada) {
+      if (rol === "administrador") {
+        alert("¡Inicio de sesión exitoso! Ingresando al panel de administración.");
+        navigate("/admin");
+      } else {
+        alert("¡Inicio de sesión exitoso!");
+        navigate(state && state.volverA ? state.volverA : "/");
+      }
+    } catch (error) {
       setErrores({ email: true, password: true });
-      alert('Correo o contraseña incorrectos.');
-      return;
-    }
-
-    const rol = (usuarioExistente.rol || usuarioExistente.tipo || 'cliente').toLowerCase();
-
-    iniciarSesion({
-      correo: usuarioExistente.correo || usuarioExistente.email,
-      nombre: usuarioExistente.nombre || 'Cliente',
-      rol: rol
-    });
-
-    if (rol === 'administrador') {
-      alert('¡Inicio de sesión exitoso! Ingresando al panel de administración.');
-      navigate('/admin');
-    } else {
-      alert('¡Inicio de sesión exitoso!');
-      navigate(state && state.volverA ? state.volverA : '/');
+      alert("Correo o contraseña incorrectos (o error de conexión con el servidor).");
     }
   };
 
